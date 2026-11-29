@@ -1,0 +1,19 @@
+data:
+  start: '2011-11-28'
+  end: '2026-11-27'
+  minimum_history: 61
+  source_dir: data/csi300/daily_15y
+  membership_file: data/csi300/membership_15y.tsv
+  benchmark_file: data/csi300/index_h00300_close.csv
+  adjustments_file: config/csi300_regular_changes.csv
+backtest:
+  start: '2024-01-01'
+  end: '2026-11-27'
+  top_k: 10
+  exit_rank: 60
+  initial_capital: 1000000
+  buy_cost: 0.0005
+  sell_cost: 0.0015
+  slippage: 0.0005
+  limit_threshold: 0.095
+  growth_limit_threshold: 0.195

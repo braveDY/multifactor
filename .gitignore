@@ -1,0 +1,14 @@
+.library/
+.cache/
+.agents/
+.aws/
+.codex/
+.Rhistory
+.RData
+.Rproj.user/
+data/
+output/
+renv/library/
+renv/staging/
+.env
+.env.*
