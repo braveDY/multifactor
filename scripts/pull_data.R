@@ -16,17 +16,25 @@ download <- function(url, destination) {
   partial <- tempfile(tmpdir = dirname(destination))
   on.exit(unlink(partial))
   status <- system2("curl", c("--fail", "--silent", "--show-error", "--location",
-    "--retry", "2", "--max-time", "300", shQuote(url), "-o", shQuote(partial)))
+    "--retry", "2", "--max-time", "900", shQuote(url), "-o", shQuote(partial)))
   if (status != 0L || !file.rename(partial, destination)) stop("Failed to download or save: ", url)
 }
 hash <- function(path) {
   if (nzchar(Sys.which("sha256sum"))) {
     output <- system2("sha256sum", shQuote(path), stdout = TRUE)
-  } else {
+  } else if (nzchar(Sys.which("shasum"))) {
     output <- system2("shasum", c("-a", "256", shQuote(path)), stdout = TRUE)
+  } else if (nzchar(Sys.which("certutil"))) {
+    windows_path <- normalizePath(path, winslash = "\\", mustWork = TRUE)
+    output <- system2("certutil", c("-hashfile", shQuote(windows_path), "SHA256"), stdout = TRUE)
+    if (!is.null(attr(output, "status"))) stop("Failed to compute SHA-256.")
+    output <- gsub("[[:space:]]", "", output)
+    output <- output[grepl("^[0-9a-fA-F]{64}$", output)]
+  } else {
+    stop("Install sha256sum or shasum to verify downloads.")
   }
   if (length(output) != 1L || !is.null(attr(output, "status"))) stop("Failed to compute SHA-256.")
-  strsplit(output, " +")[[1L]][1L]
+  tolower(strsplit(output, " +")[[1L]][1L])
 }
 if (!file.exists(archive)) {
   message("Downloading the pinned Qlib archive.")
@@ -84,13 +92,24 @@ for (code in codes) {
 stopifnot(file.copy(membership, config$data$membership_file, overwrite = TRUE))
 writeLines(format(calendar[positions]), file.path(dirname(config$data$membership_file), "trading_calendar.txt"))
 
-base <- max(calendar[calendar < config$backtest$start])
-dates <- calendar[calendar >= base & calendar <= config$backtest$end]
-if (!file.exists(config$data$benchmark_file)) {
+base_index <- max(which(calendar < config$backtest$start))
+benchmark_warmup <- max(config$comparison$regime$trend_days - 1L,
+  config$comparison$regime$volatility_days)
+dates <- calendar[seq.int(max(1L, base_index - benchmark_warmup),
+  max(which(calendar <= config$backtest$end)))]
+benchmark_path <- config$data$benchmark_file
+index <- if (file.exists(benchmark_path)) {
+  data.table::fread(benchmark_path, colClasses = c(date = "character"))[
+    , date := as.Date(date)]
+} else {
+  data.table::data.table(date = as.Date(character()), close = numeric())
+}
+missing <- dates[!dates %in% index$date[is.finite(index$close) & index$close > 0]]
+if (length(missing)) {
   message("Downloading the CSI 300 Total Return Index (H00300).")
-  years <- unique(format(dates, "%Y"))
+  years <- unique(format(missing, "%Y"))
   slices <- lapply(years, function(year) {
-    days <- dates[format(dates, "%Y") == year]
+    days <- missing[format(missing, "%Y") == year]
     url <- sprintf(paste0("https://www.csindex.com.cn/csindex-home/perf/",
       "index-perf?indexCode=H00300&startDate=%s&endDate=%s"), format(min(days), "%Y%m%d"),
       format(max(days), "%Y%m%d"))
@@ -100,19 +119,21 @@ if (!file.exists(config$data$benchmark_file)) {
     if (!identical(as.character(data$code), "200") || !is.data.frame(data$data) || !nrow(data$data) || any(data$data$indexCode != "H00300")) {
       stop("The CSI 300 Total Return Index API returned no valid levels for: ", year)
     }
-    data.table::data.table(date = as.Date(data$data$tradeDate, "%Y%m%d"), close = data$data$close)
+    levels <- data.table::data.table(date = as.Date(data$data$tradeDate, "%Y%m%d"), close = data$data$close)
+    # The provider can echo a holiday at the start of a request. Use the exchange calendar.
+    levels <- levels[date %in% days]
+    stopifnot(!anyDuplicated(levels$date), setequal(levels$date, days),
+      all(is.finite(levels$close) & levels$close > 0))
+    levels
   })
-  index <- data.table::rbindlist(slices)
+  index <- data.table::rbindlist(c(list(index[!date %in% missing]), slices))
   data.table::setorder(index, date)
-  stopifnot(identical(index$date, dates))
-  data.table::fwrite(index, config$data$benchmark_file)
 }
-index <- data.table::fread(config$data$benchmark_file, colClasses = c(date = "character"))
-index[, date := as.Date(date)]
 checked <- index$close[match(dates, index$date)]
 if (anyNA(index$date) || anyDuplicated(index$date) || any(!is.finite(checked) | checked <= 0)) {
   stop("CSI 300 Total Return Index levels are missing or invalid for one or more trading days: ",
-    config$data$benchmark_file)
+    benchmark_path)
 }
+if (length(missing)) data.table::fwrite(index, benchmark_path)
 cat(sprintf("Imported %d historical constituents. Benchmark CSV SHA-256: %s\n",
-  length(codes), hash(config$data$benchmark_file)))
+  length(codes), hash(benchmark_path)))

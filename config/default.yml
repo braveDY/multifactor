@@ -17,3 +17,14 @@ backtest:
   slippage: 0.0005
   limit_threshold: 0.095
   growth_limit_threshold: 0.195
+comparison:
+  holdout_start: '2026-01-01'
+  top_k: 20
+  exit_rank: 60
+  stress_cost_multiplier: 2
+  regime:
+    trend_days: 120
+    volatility_days: 20
+    annual_volatility: 0.25
+    cautious_fraction: 0.60
+    defensive_fraction: 0.40

@@ -1,15 +1,16 @@
 auction_book <- function(market, calendar, codes) {
-  d <- market[date %in% calendar & code %in% codes,
-    .(date, code, open, close, factor, is_st)]
-  values <- lapply(c("open", "close", "factor", "is_st"), function(field) {
+  fields <- c("open", "close", "factor", "is_st", "traded")
+  d <- market[date %in% calendar & code %in% codes, c("date", "code", fields), with = FALSE]
+  values <- lapply(fields, function(field) {
     result <- matrix(NA_real_, length(calendar), length(codes), dimnames = list(NULL, codes))
     result[cbind(match(d$date, calendar), match(d$code, codes))] <- d[[field]]
     result
   })
-  setNames(values, c("open", "close", "factor", "is_st"))
+  setNames(values, fields)
 }
 
-simulate_auction <- function(scores, book, dates, config, terminal_events = NULL) {
+simulate_auction <- function(scores, book, dates, config, terminal_events = NULL,
+                             target_slots = rep(config$backtest$top_k, length(dates) - 1L)) {
   codes <- colnames(book$close)
   quantity <- setNames(numeric(length(codes)), codes)
   last <- quantity * NA_real_
@@ -19,6 +20,8 @@ simulate_auction <- function(scores, book, dates, config, terminal_events = NULL
   buy_fee <- config$backtest$buy_cost + config$backtest$slippage
   sell_fee <- config$backtest$sell_cost + config$backtest$slippage
   max_holdings <- config$backtest$top_k
+  stopifnot(length(target_slots) == length(dates) - 1L,
+    all(target_slots >= 1L & target_slots <= max_holdings & target_slots == floor(target_slots)))
   known <- split(scores$code, as.character(scores$date))
   rows <- vector("list", length(dates) - 1L)
   trades <- rows
@@ -33,11 +36,12 @@ simulate_auction <- function(scores, book, dates, config, terminal_events = NULL
     held <- names(quantity)[quantity > 0]
     ordering <- known[[as.character(dates[i-1L])]]
     ordering <- ordering[!terminated[ordering]]
-    targets <- ranked_targets(ordering, held, max_holdings, config$backtest$exit_rank)
+    slots <- target_slots[i-1L]
+    targets <- ranked_targets(ordering, held, slots, config$backtest$exit_rank)
     sale_codes <- setdiff(held, targets)
     # Size buys at the formation close using available cash and already empty slots.
     # The limit price bounds cash usage even if every order fills.
-    next_buys <- head(setdiff(targets, held), max_holdings - length(held))
+    next_buys <- head(setdiff(targets, held), max(0L, slots - length(held)))
     next_buys <- next_buys[is.finite(last[next_buys]) & is.finite(last_factor[next_buys])]
     holding_value <- quantity[held] * last[held]
     prior_value <- cash + sum(holding_value)
@@ -52,7 +56,8 @@ simulate_auction <- function(scores, book, dates, config, terminal_events = NULL
     }
     open <- book$open[i, ]
     factor <- book$factor[i, ]
-    available <- is.finite(open) & open > 0 & is.finite(factor) & factor > 0
+    available <- is.finite(open) & open > 0 & is.finite(factor) & factor > 0 &
+      !is.na(book$traded[i, ]) & book$traded[i, ] != 0
     events <- if (!is.null(terminal_events)) terminal_events[date == dates[i] & code %in% codes]
     if (length(events$code)) available[events$code] <- FALSE
     gap <- open / last - 1
@@ -99,8 +104,10 @@ simulate_auction <- function(scores, book, dates, config, terminal_events = NULL
     rows[[i-1L]] <- data.table::data.table(date = dates[i], equity = equity, cash = cash,
       nav = equity / config$backtest$initial_capital, holdings = length(held),
       cost = bought * buy_fee + sold * sell_fee, turnover = (sold + bought) / prior_value,
+      exposure = 1 - cash / equity, target_slots = slots,
       missing_value = gross_stale, written_off = loss, cash_recovery = recovery,
       blocked_sells = length(fixed_sell) - length(sell_codes),
+      blocked_buys = sum(shares > 0) - length(buy_codes),
       holdings_outside_target = sum(!held %in% targets))
     fills <- c(sell_codes, buy_codes)
     if (length(fills)) trades[[i-1L]] <- data.table::data.table(date = dates[i], signal_date = dates[i-1L],
