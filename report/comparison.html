@@ -1,0 +1,407 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>沪深 300 多因子 · 策略对照</title>
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #182638;
+    --muted: #56697c;
+    --line: #dbe4ed;
+    --page: #f1f5f9;
+    --paper: #fff;
+    --accent: #225b71;
+    --gain: #33694f;
+    --loss: #a3473b;
+    font: 15px/1.5 "Segoe UI","Microsoft YaHei",sans-serif;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); }
+  header { background: #14283a; color: #f6faff; padding: 32px 20px; }
+  header > div, main { width: min(1320px, 100%); margin: auto; }
+  header p { margin: 6px 0 0; color: #bfd4e4; }
+  h1, h2 { margin: 0; line-height: 1.25; }
+  h1 { font-size: clamp(1.65rem, 4vw, 2.5rem); letter-spacing: -.035em; }
+  h2 { font-size: 1.12rem; }
+  main { padding: 20px 20px 40px; display: grid; gap: 16px; }
+  section, details, .filters { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; min-width: 0; }
+  .filters, .legend, .controls { display: flex; flex-wrap: wrap; gap: 12px 20px; align-items: center; }
+  .controls { margin-left: auto; }
+  label { display: inline-flex; align-items: center; gap: .4rem; }
+  select { background: #f7fafc; color: var(--ink); border: 1px solid #9aaebe; border-radius: 6px; padding: 6px 9px; font: inherit; }
+  input { accent-color: var(--accent); }
+  input[type=range] { width: min(100%, 32rem); }
+  .swatch { width: 13px; height: 3px; border-radius: 2px; background: var(--series); }
+  .cards, .panels { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; }
+  .metric { display: block; margin-top: 4px; font-size: 1.65rem; font-weight: 650; font-variant-numeric: tabular-nums; }
+  .quiet, .note { color: var(--muted); }
+  .note { margin: 8px 0 0; font-size: .88rem; }
+  .scroller { overflow-x: auto; margin-top: 10px; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .89rem; }
+  th, td { text-align: right; white-space: nowrap; padding: 7px 10px; border-bottom: 1px solid var(--line); }
+  th { color: var(--muted); font-weight: 600; }
+  th:first-child { text-align: left; }
+  tbody th { color: var(--ink); }
+  tbody tr:last-child > * { border-bottom: 0; }
+  .gain { color: var(--gain); }
+  .loss { color: var(--loss); }
+  .heatmap td { text-align: center; }
+  .heatmap th:first-child { position: sticky; left: 0; background: var(--paper); }
+  .chart { display: block; width: 100%; height: 230px; touch-action: pan-y; }
+  .timeline { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 8px; }
+  #readout { display: flex; gap: 5px 15px; flex-wrap: wrap; min-height: 1.5em; }
+  summary { font-weight: 650; }
+  section h2 + .chart { margin-top: 8px; }
+  @media (max-width: 790px) {
+    .panels { grid-template-columns: minmax(0,1fr); }
+    .controls { margin-left: 0; }
+  }
+  @media (max-width: 500px) {
+    main { padding: 10px 10px 24px; gap: 10px; }
+    section, details, .filters { padding: 12px; }
+    .cards { gap: 10px; }
+    .metric { font-size: 1.32rem; }
+    .chart { height: 195px; }
+  }
+</style>
+</head>
+<body>
+<header><div>
+  <h1>沪深 300 多因子策略比较</h1>
+  <p id="coverage"></p>
+</div></header>
+<main>
+  <div class="filters">
+    <div class="legend" id="legend" aria-label="显示策略"></div>
+    <div class="controls">
+      <label>区间 <select id="period"></select></label>
+      <label>交易成本 <select id="scenario">
+        <option value="base">标准</option><option value="stress" id="stress">压力测试</option>
+      </select></label>
+    </div>
+  </div>
+  <div class="cards">
+    <section><h2>净收益最高的策略</h2><span class="metric" id="best-return"></span><span class="quiet" id="best-return-label"></span></section>
+    <section><h2>最大回撤最小的策略</h2><span class="metric" id="best-drawdown"></span><span class="quiet" id="best-drawdown-label"></span></section>
+  </div>
+  <section>
+    <h2>策略收益、回撤与成交成本</h2>
+    <div class="scroller"><table id="performance" aria-label="策略绩效比较"></table></div>
+    <p class="note" id="selection"></p>
+  </section>
+  <section>
+    <h2>每项改动的影响</h2>
+    <div class="scroller"><table id="changes" aria-label="每项策略改动的收益和回撤差异"></table></div>
+    <p class="note">同一时间区间、同一成本情景下，逐项比较。回撤改善为正表示回撤变小。</p>
+  </section>
+  <div class="panels">
+    <section><h2>累计净收益</h2><canvas class="chart" id="returns" role="img" aria-label="各策略累计净收益走势图"></canvas></section>
+    <section><h2>从区间峰值回撤</h2><canvas class="chart" id="drawdowns" role="img" aria-label="各策略回撤走势图"></canvas></section>
+  </div>
+  <section>
+    <h2>股票仓位</h2>
+    <canvas class="chart" id="exposure" role="img" aria-label="各策略持仓市值占账户净值的比例"></canvas>
+    <div class="timeline"><label for="day">查看交易日</label><input id="day" type="range" min="0" step="1"><strong id="day-label"></strong></div>
+    <div id="readout" class="note"></div>
+  </section>
+  <section>
+    <h2>月度净收益</h2>
+    <div class="scroller"><table class="heatmap" id="monthly" aria-label="各策略月度净收益"></table></div>
+  </section>
+  <section>
+    <h2>因子与未来五个交易日收益的关系</h2>
+    <div class="scroller"><table id="factor-ic" aria-label="因子秩相关"></table></div>
+    <p class="note">按实际打分方向计算横截面 Spearman 秩相关。收益从下一交易日开盘算至第五个交易日收盘。纯因子相关性未扣交易成本。</p>
+  </section>
+  <details>
+    <summary>计算口径</summary>
+    <p class="note">收盘生成信号，次日开盘模拟成交。成本包括配置中的买卖费率及滑点。成本拖累以同一组成交、每天加回已计成本的收益复利估算。双倍场景重新模拟下单与成交。</p>
+    <p class="note">区间净值以前一交易日收盘为起点。区间人民币盈亏使用该账户当时的实际资金。卡玛比率为年化净收益除以最大回撤绝对值。基准为全收益指数，未扣场内产品费用。</p>
+    <p class="note">风控按指数趋势与波动调整目标持股数，仓位会随股价和成交变化。留出期沿用此前持仓，收益和回撤以留出期开始前的净值重新计算。历史模拟仅反映所列样本与成交假设。</p>
+  </details>
+</main>
+<script id="report-data" type="application/json">
+REPORT_DATA
+</script>
+<script>
+  "use strict";
+  const report = JSON.parse(document.getElementById("report-data").textContent);
+  const $ = id => document.getElementById(id);
+  const styles = {
+    defensive: ["原防御","#367aa4"], diversified: ["原因子·分散","#94600d"],
+    balanced: ["新因子·分散","#a44638"], defensive_risk: ["原因子·风控","#527a44"],
+    balanced_risk: ["新因子·风控","#78579d"], benchmark: ["沪深300全收益","#64748b"]
+  };
+  const strategies = report.strategies.map(strategy => {
+    const [label,color] = styles[strategy];
+    return {strategy,label,color};
+  });
+  const names = new Map(strategies.map(item => [item.strategy, item.label]));
+  const periodNames = {full: "全区间", development: "开发期", holdout: "留出期"};
+  const factorNames = {ROC60: "60 日动量 · 原模型", ROC20: "20 日动量 · 原模型",
+    RSV60: "60 日区间位置", STD20: "20 日价格波动 · 低波", MOM120_20: "120 至 20 日动量",
+    MOM60_5: "60 至 5 日动量", VOL60: "60 日收益波动 · 低波", REV5: "5 日反转"};
+  const percentage = (value, digits = 2) => Number.isFinite(value) ? (100 * value).toFixed(digits) + "%" : "—";
+  const points = value => Number.isFinite(value) ? (100 * value).toFixed(2) + " pp" : "—";
+  const number = value => Number.isFinite(value) ? value.toFixed(2) : "—";
+  const yuan = new Intl.NumberFormat("zh-CN", {style:"currency", currency:"CNY", maximumFractionDigits:0});
+  const money = value => Number.isFinite(value) ? yuan.format(value) : "—";
+  const tone = value => value === 0 ? "" : value > 0 ? "gain" : "loss";
+  function cell(row, label, kind = "td", css = "") {
+    const element = document.createElement(kind);
+    element.textContent = label;
+    element.className = css;
+    if (kind === "th") element.scope = row.parentNode.tagName === "THEAD" ? "col" : "row";
+    row.append(element);
+    return element;
+  }
+  function table(id, headers) {
+    const node = $(id);
+    node.replaceChildren();
+    const header = node.createTHead().insertRow();
+    headers.forEach(label => cell(header, label, "th"));
+    return node.createTBody();
+  }
+  for (const i of report.periods) $("period").add(new Option(periodNames[i.period], i.period));
+  $("period").value = report.periods.some(p => p.period === "holdout") ? "holdout" : "full";
+  $("stress").textContent = report.stress_multiplier + " 倍成本";
+  const full = report.periods.find(p => p.period === "full");
+  $("coverage").textContent = full.start + " 至 " + full.end + " · 历史成分股 · 次日开盘模拟";
+  const selected = Array.isArray(report.selection) ? report.selection[0] : report.selection;
+  const development = report.periods.some(p => p.period === "development");
+  const holdout = report.summary.filter(r => r.period === "holdout" && r.strategy === selected);
+  const holdoutPass = holdout.length === 2 && holdout.every(r => r.vs_baseline > 0 && r.drawdown_improvement > 0);
+  let decision = "所选日期范围内缺少开发期。";
+  if (development) {
+    decision = selected
+      ? "开发期按双成本门槛和卡玛比率选出「" + names.get(selected) + "」。"
+      : "开发期同时通过标准和压力成本下的收益、回撤门槛的候选数为 0。";
+    if (selected && holdout.length) {
+      decision += holdoutPass ? " 该候选在留出期也通过门槛。" : " 该候选在留出期未通过门槛。";
+    }
+  }
+  $("selection").textContent = decision;
+  strategies.forEach(({strategy, label, color}) => {
+    const item = document.createElement("label");
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.value = strategy;
+    input.checked = true;
+    const swatch = document.createElement("span");
+    swatch.className = "swatch";
+    swatch.style.setProperty("--series", color);
+    item.append(input, swatch, label);
+    $("legend").append(item);
+  });
+  const charts = [
+    {id:"returns", key:"return", reference:0},
+    {id:"drawdowns", key:"drawdown", reference:0},
+    {id:"exposure", key:"exposure", reference:1}
+  ];
+  let dates = [];
+  let series = [];
+  let activeDay = 0;
+  const margin = {left:53, right:13, top:18, bottom:31};
+
+  function plot({id, key, reference}) {
+    const canvas = $(id);
+    const {width, height} = canvas.getBoundingClientRect();
+    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    canvas.width = Math.max(1, Math.round(width * dpr));
+    canvas.height = Math.max(1, Math.round(height * dpr));
+    const context = canvas.getContext("2d");
+    context.scale(dpr,dpr);
+    const w = width - margin.left - margin.right;
+    const h = height - margin.top - margin.bottom;
+    const stepCount = Math.max(1, dates.length - 1);
+    if (w < 1 || h < 1 || !series.length) return;
+    const values = series.flatMap(s => s.points.map(p => p[key]));
+    let min = Math.min(reference, ...values);
+    let max = Math.max(reference, ...values);
+    if (key === "exposure") [min,max] = [0,1];
+    const span = Math.max(max - min, .02);
+    if (key !== "exposure") {
+      min -= span * .05;
+      if (key !== "drawdown") max += span * .06;
+    }
+    const x = i => margin.left + w * i / stepCount;
+    const y = value => margin.top + h * (max - value) / (max - min);
+    context.font = "11px Segoe UI, sans-serif";
+    context.lineWidth = 1;
+    context.fillStyle = "#536679";
+    for (let i = 0; i < 5; i++) {
+      const value = max - (max - min) * i / 4;
+      const lineY = y(value);
+      context.strokeStyle = "#e1e8ef";
+      context.beginPath();
+      context.moveTo(margin.left, lineY);
+      context.lineTo(width - margin.right, lineY);
+      context.stroke();
+      context.textAlign = "right";
+      context.textBaseline = "middle";
+      context.fillText(percentage(value, span < .08 ? 1 : 0), margin.left - 6, lineY);
+    }
+    let ticks = Math.min(dates.length, width < 475 ? 3 : 5);
+    ticks = Math.max(1,ticks);
+    context.textBaseline = "top";
+    for (let i = 0; i < ticks; i++) {
+      const index = Math.round(i * (dates.length - 1) / Math.max(1,ticks - 1));
+      context.textAlign = i === 0 ? "left" : i === ticks - 1 ? "right" : "center";
+      context.fillText(dates[index], x(index), height - margin.bottom + 8);
+    }
+    context.beginPath();
+    context.moveTo(margin.left, y(reference));
+    context.lineTo(width - margin.right, y(reference));
+    context.strokeStyle = "#9bacbc";
+    context.stroke();
+    for (const s of series) {
+      context.beginPath();
+      context.lineWidth = s.strategy === "benchmark" ? 1.25 : 1.8;
+      context.strokeStyle = s.color;
+      context.setLineDash(s.strategy === "benchmark" ? [5,4] : []);
+      s.points.forEach((point, i) => i === 0 ? context.moveTo(x(i),y(point[key])) : context.lineTo(x(i),y(point[key])));
+      context.stroke();
+    }
+    context.setLineDash([]);
+    context.lineWidth = 1;
+    context.strokeStyle = "#8293a2";
+    context.beginPath();
+    context.moveTo(x(activeDay), margin.top);
+    context.lineTo(x(activeDay), height - margin.bottom);
+    context.stroke();
+    for (const s of series) {
+      context.beginPath();
+      context.fillStyle = s.color;
+      context.arc(x(activeDay), y(s.points[activeDay][key]), 3, 0, Math.PI * 2);
+      context.fill();
+    }
+  }
+
+  function chooseDay(value) {
+    activeDay = Math.max(0, Math.min(dates.length - 1,value));
+    $("day").value = activeDay;
+    $("day-label").textContent = dates[activeDay] || "—";
+    $("day").setAttribute("aria-valuetext", dates[activeDay] || "—");
+    const readout = $("readout");
+    readout.replaceChildren();
+    series.forEach(s => {
+      const p = s.points[activeDay];
+      const label = document.createElement("span");
+      const slots = p.target_slots ? " · 目标 " + p.target_slots + " 只" : "";
+      label.textContent = s.label + " " + percentage(p.return) + " / 回撤 " + percentage(p.drawdown) +
+        " / 仓位 " + percentage(p.exposure,1) + slots;
+      readout.append(label);
+    });
+    charts.forEach(plot);
+  }
+
+  function update() {
+    const period = report.periods.find(item => item.period === $("period").value);
+    const scenario = $("scenario").value;
+    const visible = new Set(Array.from($("legend").querySelectorAll("input:checked"), input => input.value));
+    const groups = strategies.filter(item => visible.has(item.strategy));
+    const comparison = new Map(report.summary.filter(i => i.period === period.period && i.scenario === scenario)
+      .map(i => [i.strategy,i]));
+    const summary = [...comparison.values()].filter(i => visible.has(i.strategy));
+    const ranked = summary.filter(i => i.strategy !== "benchmark");
+    const byReturn = ranked.slice().sort((a,b) => b.total_return - a.total_return)[0];
+    const byDrawdown = ranked.slice().sort((a,b) => b.max_drawdown - a.max_drawdown)[0];
+    $("best-return").textContent = percentage(byReturn?.total_return);
+    $("best-return-label").textContent = names.get(byReturn?.strategy) || "请选择策略";
+    $("best-drawdown").textContent = percentage(byDrawdown?.max_drawdown);
+    $("best-drawdown-label").textContent = names.get(byDrawdown?.strategy) || "请选择策略";
+    const performance = table("performance", ["策略","累计净收益","最大回撤","净盈亏","年化净收益","卡玛",
+      "相对原策略","相对指数","已计成本","成本拖累","日均换手","平均仓位"]);
+    groups.forEach(s => {
+      const row = comparison.get(s.strategy);
+      if (!row) return;
+      const tr = performance.insertRow();
+      cell(tr, s.label, "th");
+      cell(tr, percentage(row.total_return), "td", tone(row.total_return));
+      cell(tr, percentage(row.max_drawdown));
+      cell(tr, money(row.net_profit));
+      cell(tr, percentage(row.annual_return));
+      cell(tr, number(row.calmar));
+      cell(tr, points(row.vs_baseline));
+      cell(tr, points(row.vs_index));
+      cell(tr, money(row.cost));
+      cell(tr, points(row.cost_drag));
+      cell(tr, percentage(row.mean_turnover));
+      cell(tr, percentage(row.mean_exposure));
+    });
+    const changes = table("changes", ["改动","对照策略","净收益变化","回撤改善","成交成本变化"]);
+    [
+      ["分散持仓","defensive","diversified"],
+      ["替换因子","diversified","balanced"],
+      ["给原因子加风控","diversified","defensive_risk"],
+      ["给新因子加风控","balanced","balanced_risk"]
+    ].forEach(([change, from, to]) => {
+      const previous = comparison.get(from);
+      const next = comparison.get(to);
+      const tr = changes.insertRow();
+      const deltaReturn = next.total_return - previous.total_return;
+      const deltaDrawdown = next.max_drawdown - previous.max_drawdown;
+      cell(tr,change,"th");
+      cell(tr,names.get(from));
+      cell(tr,points(deltaReturn),"td",tone(deltaReturn));
+      cell(tr,points(deltaDrawdown),"td",tone(deltaDrawdown));
+      cell(tr,money(next.cost - previous.cost));
+    });
+    const slice = report.daily.filter(d => d.scenario === scenario && d.date >= period.start && d.date <= period.end);
+    dates = Array.from(new Set(slice.map(d => d.date))).sort();
+    series = groups.map(s => {
+      let nav = 1;
+      let peak = 1;
+      const points = slice.filter(d => d.strategy === s.strategy).map(d => {
+        nav *= 1 + d.net_return;
+        peak = Math.max(nav, peak);
+        return {return:nav-1, drawdown:nav/peak-1, exposure:d.exposure, target_slots:d.target_slots};
+      });
+      return {...s, points};
+    });
+    const months = Array.from(new Set(dates.map(date => date.slice(0,7))));
+    const monthly = table("monthly", ["策略", ...months]);
+    groups.forEach(s => {
+      const tr = monthly.insertRow();
+      cell(tr,s.label,"th");
+      const monthlyReturns = new Map(report.monthly
+        .filter(i => i.strategy === s.strategy && i.scenario === scenario && i.period === period.period)
+        .map(i => [i.month,i.net_return]));
+      months.forEach(month => {
+        const row = monthlyReturns.get(month);
+        const td = cell(tr, percentage(row), "td", tone(row));
+        if (Number.isFinite(row) && row !== 0) {
+          const rgb = row > 0 ? "82,154,111" : "204,105,93";
+          td.style.background = "rgba(" + rgb + "," + Math.min(.26,Math.abs(row) * 3 + .04) + ")";
+        }
+      });
+    });
+    const ic = table("factor-ic", ["因子","平均 Rank IC","正 IC 占比","有效信号日","日均样本数"]);
+    report.factors.filter(i => i.period === period.period).forEach(i => {
+      const tr = ic.insertRow();
+      cell(tr, factorNames[i.factor], "th");
+      cell(tr, i.mean_ic.toFixed(3), "td", tone(i.mean_ic));
+      cell(tr, percentage(i.positive_ic));
+      cell(tr, i.observations);
+      cell(tr, Math.round(i.mean_stocks));
+    });
+    $("day").max = Math.max(0,dates.length-1);
+    $("day").disabled = dates.length < 2 || !series.length;
+    chooseDay(dates.length - 1);
+  }
+  document.querySelector(".filters").addEventListener("change", update);
+  $("day").addEventListener("input", e => chooseDay(Number(e.target.value)));
+  charts.forEach(chart => $(chart.id).addEventListener("pointermove", e => {
+    if (!series.length || e.pointerType === "touch") return;
+    const bounds = e.currentTarget.getBoundingClientRect();
+    const ratio = (e.clientX - bounds.left - margin.left) / (bounds.width - margin.left - margin.right);
+    const day = Math.round(ratio * (dates.length - 1));
+    if (day !== activeDay) chooseDay(day);
+  }));
+  window.addEventListener("resize", () => charts.forEach(plot));
+  update();
+</script>
+</body>
+</html>

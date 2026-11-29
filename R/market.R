@@ -56,10 +56,11 @@ prepare_market <- function(settings, dates) {
     tradable <- valid & is.finite(d$volume) & d$volume > 0
     if ("paused" %in% names(d)) tradable <- tradable & (is.na(d$paused) | d$paused == 0)
     is_st <- if ("is_st" %in% names(d)) d$is_st else rep(NA_real_, nrow(d))
-    d[, `:=`(eligible = tradable & cumsum(valid & date >= settings$start) >= settings$minimum_history &
+    d[, traded := tradable]
+    d[, `:=`(eligible = traded & cumsum(valid & date >= settings$start) >= settings$minimum_history &
       (is.na(is_st) | is_st == 0), is_st = is_st)]
     selected <- match(dates, d$date)
-    stock <- d[selected, .(open, high, low, close, factor, is_st, eligible)]
+    stock <- d[selected, .(open, high, low, close, factor, is_st, eligible, traded)]
     stock[, `:=`(date = dates, code = symbol)]
     rows <- membership[.(symbol), date]
     stock[, eligible := !is.na(eligible) & eligible & date %in% rows]

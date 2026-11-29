@@ -21,9 +21,24 @@ read_config <- function(root) {
   for (section in c("data", "backtest")) {
     for (field in c("start", "end")) cfg[[section]][[field]] <- as.Date(cfg[[section]][[field]])
   }
-  stopifnot(cfg$data$start <= cfg$backtest$start, cfg$backtest$start < cfg$backtest$end,
-    cfg$backtest$end <= cfg$data$end, cfg$backtest$top_k > 0,
-    cfg$backtest$exit_rank >= cfg$backtest$top_k)
+  backtest <- cfg$backtest
+  costs <- unlist(backtest[c("buy_cost", "sell_cost", "slippage")])
+  stopifnot(cfg$data$start <= backtest$start, backtest$start < backtest$end,
+    backtest$end <= cfg$data$end, backtest$top_k > 0, backtest$top_k == floor(backtest$top_k),
+    backtest$exit_rank >= backtest$top_k, backtest$exit_rank == floor(backtest$exit_rank),
+    is.finite(backtest$initial_capital), backtest$initial_capital > 0,
+    length(costs) == 3L, all(is.finite(costs) & costs >= 0))
+  comparison <- cfg$comparison
+  cfg$comparison$holdout_start <- as.Date(comparison$holdout_start)
+  stopifnot(!is.na(cfg$comparison$holdout_start),
+    comparison$top_k >= 1, comparison$top_k == floor(comparison$top_k),
+    comparison$exit_rank >= comparison$top_k, comparison$exit_rank == floor(comparison$exit_rank),
+    is.finite(comparison$stress_cost_multiplier), comparison$stress_cost_multiplier > 1)
+  regime <- comparison$regime
+  stopifnot(regime$trend_days >= 2, regime$trend_days == floor(regime$trend_days),
+    regime$volatility_days >= 2, regime$volatility_days == floor(regime$volatility_days),
+    regime$annual_volatility > 0, regime$defensive_fraction > 0,
+    regime$defensive_fraction <= regime$cautious_fraction, regime$cautious_fraction <= 1)
   cfg
 }
 
