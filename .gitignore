@@ -7,7 +7,11 @@
 .RData
 .Rproj.user/
 data/
-output/
+output/*
+!output/figures/
+!output/experiments/
+output/experiments/*
+!output/experiments/*.csv
 renv/library/
 renv/staging/
 .env
